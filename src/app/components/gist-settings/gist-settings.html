@@ -1,0 +1,65 @@
+@if (open()) {
+  <div class="overlay" (click)="closeDialog()">
+    <div class="dialog" (click)="$event.stopPropagation()">
+      <div class="dialog__header">
+        <span class="dialog__title">gist sync</span>
+        <button type="button" class="close" title="close" (click)="closeDialog()">✕</button>
+      </div>
+
+      @if (gist.connected()) {
+        <div class="status">
+          <p class="status__line">
+            ✓ connected —
+            <a [href]="gist.gistUrl" target="_blank" rel="noopener">open gist ↗</a>
+          </p>
+          @if (gist.status() === 'syncing') {
+            <p class="status__line status__muted">syncing…</p>
+          } @else if (gist.status() === 'error') {
+            <p class="status__line status__error">{{ gist.lastError() }}</p>
+          } @else {
+            <p class="status__line status__muted">synced</p>
+          }
+        </div>
+
+        <div class="dialog__actions">
+          <button type="button" class="btn" (click)="syncNow()">↻ sync now</button>
+          <button type="button" class="btn btn--danger" (click)="disconnect()">disconnect</button>
+        </div>
+      } @else {
+        <label class="field">
+          <span class="field__label">personal access token *</span>
+          <input
+            type="password"
+            class="field__input"
+            placeholder="ghp_…"
+            [ngModel]="tokenInput()"
+            (ngModelChange)="tokenInput.set($event)"
+            name="token"
+          />
+        </label>
+
+        <label class="field">
+          <span class="field__label">existing gist id (optional)</span>
+          <input
+            type="text"
+            class="field__input"
+            placeholder="leave empty to create a new one"
+            [ngModel]="gistIdInput()"
+            (ngModelChange)="gistIdInput.set($event)"
+            name="gistId"
+          />
+        </label>
+
+        @if (error()) {
+          <p class="msg msg--error">{{ error() }}</p>
+        }
+
+        <div class="dialog__actions">
+          <button type="button" class="btn btn--primary" [disabled]="busy()" (click)="connect()">
+            {{ busy() ? 'connecting…' : '⤒ connect' }}
+          </button>
+        </div>
+      }
+    </div>
+  </div>
+}

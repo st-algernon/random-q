@@ -3,26 +3,26 @@
     <button
       type="button"
       class="tab"
-      [class.tab--active]="activeTab() === 'pending'"
-      (click)="setTab('pending')"
+      [class.tab--active]="activeTab() === 'new'"
+      (click)="setTab('new')"
     >
-      queue ({{ store.pendingQuestions().length }})
+      new ({{ store.newQuestions().length }})
     </button>
     <button
       type="button"
       class="tab"
-      [class.tab--active]="activeTab() === 'answered'"
-      (click)="setTab('answered')"
+      [class.tab--active]="activeTab() === 'reviewing'"
+      (click)="setTab('reviewing')"
     >
-      answered ({{ store.answeredQuestions().length }})
+      reviewing ({{ store.reviewingCount() }})
     </button>
     <button
       type="button"
       class="tab"
-      [class.tab--active]="activeTab() === 'archived'"
-      (click)="setTab('archived')"
+      [class.tab--active]="activeTab() === 'mastered'"
+      (click)="setTab('mastered')"
     >
-      archive ({{ store.archivedCount() }})
+      mastered ({{ store.masteredCount() }})
     </button>
   </div>
 
@@ -37,7 +37,7 @@
         </select>
       }
       <div class="panel__toolbar-actions">
-        @if (activeTab() === 'pending') {
+        @if (activeTab() === 'new') {
           <button
             type="button"
             class="link"
@@ -54,31 +54,31 @@
           >
             ✕ delete
           </button>
-        } @else if (activeTab() === 'answered') {
+        } @else if (activeTab() === 'reviewing') {
           <button
             type="button"
             class="link"
             [disabled]="selectedIds().size === 0"
-            (click)="archiveSelected()"
+            (click)="masterSelected()"
           >
-            ⤓ archive
+            ✓ mark mastered
           </button>
           <button
             type="button"
             class="link"
             [disabled]="selectedIds().size === 0"
-            (click)="resetSelected()"
+            (click)="resetSelectedToNew()"
           >
-            ↺ reset
+            ↺ reset to new
           </button>
         } @else {
           <button
             type="button"
             class="link"
             [disabled]="selectedIds().size === 0"
-            (click)="restoreSelected()"
+            (click)="resetSelectedToNew()"
           >
-            ↺ restore
+            ↺ reset to new
           </button>
         }
       </div>
@@ -102,12 +102,12 @@
     </div>
   }
 
-  @if (activeTab() === 'pending') {
-    @if (filteredPending().length === 0) {
-      <p class="panel__empty">queue is empty</p>
+  @if (activeTab() === 'new') {
+    @if (filteredNew().length === 0) {
+      <p class="panel__empty">nothing new</p>
     } @else {
       <ul class="panel__list">
-        @for (q of filteredPending(); track q.id) {
+        @for (q of filteredNew(); track q.id) {
           <li class="panel__item">
             <input
               type="checkbox"
@@ -127,12 +127,12 @@
         }
       </ul>
     }
-  } @else if (activeTab() === 'answered') {
-    @if (filteredAnswered().length === 0) {
-      <p class="panel__empty">nothing here yet</p>
+  } @else if (activeTab() === 'reviewing') {
+    @if (filteredReviewing().length === 0) {
+      <p class="panel__empty">nothing in review</p>
     } @else {
       <ul class="panel__list">
-        @for (q of filteredAnswered(); track q.id) {
+        @for (q of filteredReviewing(); track q.id) {
           <li class="panel__item">
             <input
               type="checkbox"
@@ -143,6 +143,7 @@
             <div class="panel__text">
               <span class="panel__question">{{ q.text }}</span>
               <span class="panel__tags">
+                <span class="badge-mini badge-mini--due">{{ dueLabel(q.nextReviewAt) }}</span>
                 @for (tag of q.tags; track tag) {
                   <span class="badge-mini">{{ tag }}</span>
                 }
@@ -153,11 +154,11 @@
       </ul>
     }
   } @else {
-    @if (filteredArchived().length === 0) {
-      <p class="panel__empty">archive is empty</p>
+    @if (filteredMastered().length === 0) {
+      <p class="panel__empty">nothing mastered yet</p>
     } @else {
       <ul class="panel__list">
-        @for (q of filteredArchived(); track q.id) {
+        @for (q of filteredMastered(); track q.id) {
           <li class="panel__item">
             <input
               type="checkbox"

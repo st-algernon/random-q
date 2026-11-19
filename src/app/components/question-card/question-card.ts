@@ -1,10 +1,12 @@
 import { ChangeDetectionStrategy, Component, effect, inject, signal } from '@angular/core';
 import { QuestionStore } from '../../core/question-store.service';
 import { Stopwatch, formatElapsed } from '../stopwatch/stopwatch';
+import { IntervalPicker } from '../interval-picker/interval-picker';
+import { dueLabel } from '../../core/review';
 
 @Component({
   selector: 'app-question-card',
-  imports: [Stopwatch],
+  imports: [Stopwatch, IntervalPicker],
   templateUrl: './question-card.html',
   styleUrl: './question-card.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -15,15 +17,13 @@ export class QuestionCard {
   /** Per-segment durations (index 0 = main question, index i = follow-up i-1), frozen at each transition. */
   private readonly segmentDurationsMs = signal<number[]>([]);
   private lastBoundaryMs = 0;
-  /** True once the final segment's time has been frozen and we're waiting for a confirming click to move on. */
-  protected readonly awaitingNext = signal(false);
 
   constructor() {
+    // Track only the id: reviewing replaces the question object, which must not reset the card.
     effect(() => {
-      this.store.currentQuestion()?.id;
+      this.store.currentQuestionId();
       this.segmentDurationsMs.set([]);
       this.lastBoundaryMs = 0;
-      this.awaitingNext.set(false);
     });
   }
 
@@ -31,6 +31,11 @@ export class QuestionCard {
     const q = this.store.currentQuestion();
     if (!q?.followUps) return [];
     return q.followUps.slice(0, this.store.revealedFollowUpCount());
+  }
+
+  protected nextReviewLabel(): string | null {
+    const next = this.store.nextUpcomingReviewAt();
+    return next === null ? null : `next review ${dueLabel(next)}`;
   }
 
   protected hasMoreFollowUps(): boolean {
@@ -50,19 +55,9 @@ export class QuestionCard {
     this.store.revealNextFollowUp();
   }
 
-  /**
-   * First click marks the question answered right away and freezes/stops the clock so the last
-   * segment's time stays visible; second click just moves on to a new question.
-   */
-  protected requestFinish(stopwatch: Stopwatch): void {
-    if (!this.awaitingNext()) {
-      this.recordSegment(stopwatch.elapsedMs());
-      stopwatch.pause();
-      const id = this.store.currentQuestion()?.id;
-      if (id) this.store.markAnswered(id);
-      this.awaitingNext.set(true);
-      return;
-    }
+  protected onIntervalChosen(choice: number): void {
+    const id = this.store.currentQuestionId();
+    if (id) this.store.reviewQuestion(id, choice);
     this.store.advanceToNextQuestion();
   }
 

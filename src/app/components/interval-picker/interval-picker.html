@@ -1,0 +1,25 @@
+<div class="split">
+  <button type="button" class="split__main" (click)="select(suggested())">
+    ✓ {{ label(suggested()) }}
+  </button>
+  <button
+    type="button"
+    class="split__arrow"
+    title="choose a different interval"
+    (click)="toggleMenu()"
+  >
+    ▾
+  </button>
+
+  @if (menuOpen()) {
+    <ul class="split__menu">
+      @for (choice of allChoices; track choice) {
+        <li>
+          <button type="button" class="split__option" (click)="select(choice)">
+            {{ label(choice) }}
+          </button>
+        </li>
+      }
+    </ul>
+  }
+</div>

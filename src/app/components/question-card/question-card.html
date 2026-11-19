@@ -12,17 +12,18 @@
   </div>
 } @else if (!store.currentQuestion() && store.filteredPool().length === 0) {
   <div class="empty">
-    <p>No questions left in the queue for the selected tags.</p>
-    <div class="empty__actions">
-      @if (store.selectedTags().size > 0) {
+    @if (store.selectedTags().size > 0) {
+      <p>No due questions for the selected tags.</p>
+      <div class="empty__actions">
         <button type="button" class="btn" (click)="store.clearTagFilter()">
           ✕ clear tag filter
         </button>
-      }
-      <button type="button" class="btn" (click)="store.resetAllAnswered()">
-        ↺ return all questions to the queue
-      </button>
-    </div>
+      </div>
+    } @else if (nextReviewLabel(); as label) {
+      <p>All caught up — {{ label }}.</p>
+    } @else {
+      <p>Nothing to review yet.</p>
+    }
   </div>
 } @else if (!store.currentQuestion()) {
   <div class="empty">
@@ -74,9 +75,10 @@
           + next follow-up
         </button>
       } @else {
-        <button type="button" class="btn btn--primary" (click)="requestFinish(stopwatch)">
-          {{ awaitingNext() ? '→ next question' : '✓ answered' }}
-        </button>
+        <app-interval-picker
+          [intervalIndex]="store.currentQuestion()!.intervalIndex"
+          (choose)="onIntervalChosen($event)"
+        />
       }
     </div>
   </div>

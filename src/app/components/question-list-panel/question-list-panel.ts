@@ -2,8 +2,9 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { QuestionStore } from '../../core/question-store.service';
 import { DialogState } from '../../core/dialog-state.service';
 import { Question } from '../../core/question.model';
+import { dueLabel } from '../../core/review';
 
-type Tab = 'pending' | 'answered' | 'archived';
+type Tab = 'new' | 'reviewing' | 'mastered';
 
 @Component({
   selector: 'app-question-list-panel',
@@ -14,28 +15,27 @@ type Tab = 'pending' | 'answered' | 'archived';
 export class QuestionListPanel {
   protected readonly store = inject(QuestionStore);
   protected readonly dialogState = inject(DialogState);
-  protected readonly activeTab = signal<Tab>('pending');
+  protected readonly activeTab = signal<Tab>('new');
+  protected readonly dueLabel = dueLabel;
   protected readonly selectedTag = signal('');
   protected readonly selectedIds = signal<Set<string>>(new Set());
 
-  protected readonly filteredAnswered = computed(() =>
-    this.byTag(this.store.answeredQuestions()),
+  protected readonly filteredNew = computed(() => this.byTag(this.store.newQuestions()));
+  protected readonly filteredReviewing = computed(() =>
+    this.byTag(this.store.reviewingQuestions()),
   );
-  protected readonly filteredPending = computed(() =>
-    this.byTag(this.store.pendingQuestions()),
-  );
-  protected readonly filteredArchived = computed(() =>
-    this.byTag(this.store.archivedQuestions()),
+  protected readonly filteredMastered = computed(() =>
+    this.byTag(this.store.masteredQuestions()),
   );
 
   protected readonly currentList = computed<Question[]>(() => {
     switch (this.activeTab()) {
-      case 'pending':
-        return this.filteredPending();
-      case 'answered':
-        return this.filteredAnswered();
-      case 'archived':
-        return this.filteredArchived();
+      case 'new':
+        return this.filteredNew();
+      case 'reviewing':
+        return this.filteredReviewing();
+      case 'mastered':
+        return this.filteredMastered();
     }
   });
 
@@ -94,26 +94,19 @@ export class QuestionListPanel {
     }
   }
 
-  protected archiveSelected(): void {
+  protected masterSelected(): void {
     const ids = [...this.selectedIds()];
     if (ids.length === 0) return;
-    if (confirm(`Archive ${ids.length} question(s)?`)) {
-      for (const id of ids) this.store.archiveQuestion(id);
+    if (confirm(`Mark ${ids.length} question(s) as mastered?`)) {
+      for (const id of ids) this.store.markMastered(id);
       this.selectedIds.set(new Set());
     }
   }
 
-  protected resetSelected(): void {
+  protected resetSelectedToNew(): void {
     const ids = [...this.selectedIds()];
     if (ids.length === 0) return;
-    for (const id of ids) this.store.returnToPool(id);
-    this.selectedIds.set(new Set());
-  }
-
-  protected restoreSelected(): void {
-    const ids = [...this.selectedIds()];
-    if (ids.length === 0) return;
-    for (const id of ids) this.store.restoreFromArchive(id);
+    for (const id of ids) this.store.resetToNew(id);
     this.selectedIds.set(new Set());
   }
 

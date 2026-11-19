@@ -1,8 +1,8 @@
-import { Injectable, computed, effect, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Question, RawQuestion } from './question.model';
+import { GistPayload, GistStorage } from './gist-storage.service';
+import { MASTERED_CHOICE, choiceToReviewFields } from './review';
 
-const ANSWERED_KEY = 'randomq.answeredIds';
-const ARCHIVED_KEY = 'randomq.archivedIds';
 const CUSTOM_QUESTIONS_KEY = 'randomq.customQuestions';
 
 function readLocalStorage<T>(key: string): T | null {
@@ -28,6 +28,9 @@ function normalize(raw: RawQuestion[], idPrefix = 'q'): Question[] {
     text: q.text,
     tags: (q.tags ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean),
     followUps: (q.followUps ?? []).filter((f) => f.trim().length > 0),
+    status: q.status ?? 'new',
+    intervalIndex: q.intervalIndex ?? -1,
+    nextReviewAt: q.nextReviewAt ?? null,
   }));
 }
 
@@ -40,13 +43,10 @@ function uniqueId(base: string, taken: Set<string>): string {
 
 @Injectable({ providedIn: 'root' })
 export class QuestionStore {
+  readonly gist = inject(GistStorage);
+  private syncTimer: ReturnType<typeof setTimeout> | null = null;
+
   private readonly allQuestions = signal<Question[]>([]);
-  private readonly answeredIds = signal<Set<string>>(
-    new Set(readLocalStorage<string[]>(ANSWERED_KEY) ?? []),
-  );
-  private readonly archivedIds = signal<Set<string>>(
-    new Set(readLocalStorage<string[]>(ARCHIVED_KEY) ?? []),
-  );
   readonly selectedTags = signal<Set<string>>(new Set());
   readonly currentQuestionId = signal<string | null>(null);
   readonly revealedFollowUpCount = signal(0);
@@ -61,33 +61,42 @@ export class QuestionStore {
     return [...tags].sort();
   });
 
-  /** Questions not yet answered and not archived — the pool the next random pick is drawn from. */
-  readonly pendingQuestions = computed(() => {
-    const answered = this.answeredIds();
-    const archived = this.archivedIds();
-    return this.allQuestions().filter((q) => !answered.has(q.id) && !archived.has(q.id));
+  readonly newQuestions = computed(() => this.allQuestions().filter((q) => q.status === 'new'));
+
+  readonly reviewingQuestions = computed(() =>
+    this.allQuestions()
+      .filter((q) => q.status === 'reviewing')
+      .sort((a, b) => (a.nextReviewAt ?? 0) - (b.nextReviewAt ?? 0)),
+  );
+
+  readonly masteredQuestions = computed(() =>
+    this.allQuestions()
+      .filter((q) => q.status === 'mastered')
+      .reverse(),
+  );
+
+  /** New questions plus reviewing ones whose scheduled date has arrived — the practice pool. */
+  readonly dueQuestions = computed(() => {
+    const now = Date.now();
+    return this.allQuestions().filter(
+      (q) => q.status === 'new' || (q.status === 'reviewing' && (q.nextReviewAt ?? 0) <= now),
+    );
   });
 
   readonly filteredPool = computed(() => {
     const selected = this.selectedTags();
-    return this.pendingQuestions().filter(
+    return this.dueQuestions().filter(
       (q) => selected.size === 0 || q.tags.some((t) => selected.has(t)),
     );
   });
 
-  readonly answeredQuestions = computed(() => {
-    const answered = this.answeredIds();
-    const archived = this.archivedIds();
-    return this.allQuestions()
-      .filter((q) => answered.has(q.id) && !archived.has(q.id))
-      .reverse();
-  });
-
-  readonly archivedQuestions = computed(() => {
-    const archived = this.archivedIds();
-    return this.allQuestions()
-      .filter((q) => archived.has(q.id))
-      .reverse();
+  /** Soonest nextReviewAt among reviewing questions that aren't due yet, or null if none. */
+  readonly nextUpcomingReviewAt = computed(() => {
+    const now = Date.now();
+    const upcoming = this.reviewingQuestions()
+      .map((q) => q.nextReviewAt)
+      .filter((t): t is number => t !== null && t > now);
+    return upcoming.length > 0 ? Math.min(...upcoming) : null;
   });
 
   readonly currentQuestion = computed<Question | null>(() => {
@@ -98,16 +107,65 @@ export class QuestionStore {
 
   readonly allQuestionsList = computed(() => this.allQuestions());
   readonly totalCount = computed(() => this.allQuestions().length);
-  readonly answeredCount = computed(() => this.answeredIds().size);
-  readonly archivedCount = computed(() => this.archivedIds().size);
+  readonly reviewingCount = computed(() => this.reviewingQuestions().length);
+  readonly masteredCount = computed(() => this.masteredQuestions().length);
+  /** Questions that have been reviewed at least once (reviewing or mastered). */
+  readonly practicedCount = computed(() => this.totalCount() - this.newQuestions().length);
 
   constructor() {
+    // Push to the gist whenever data changes (never fires until the initial load settles).
+    // Coalesced onto the next tick (not a real debounce) so a burst of synchronous writes —
+    // e.g. a bulk action looping over several ids — collapses into a single save, while a
+    // single action (review, delete, ...) still syncs essentially immediately.
     effect(() => {
-      writeLocalStorage(ANSWERED_KEY, [...this.answeredIds()]);
+      const snapshot: GistPayload = { questions: this.allQuestions() };
+      if (this.loading() || !this.gist.connected()) return;
+      untracked(() => this.scheduleSync(snapshot));
     });
-    effect(() => {
-      writeLocalStorage(ARCHIVED_KEY, [...this.archivedIds()]);
-    });
+
+    // Best-effort flush if the tab is closed/hidden before the scheduled sync above fires.
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') this.flushPendingSync();
+      });
+      window.addEventListener('pagehide', () => this.flushPendingSync());
+    }
+
+    this.initialize();
+  }
+
+  private scheduleSync(payload: GistPayload): void {
+    if (this.syncTimer !== null) clearTimeout(this.syncTimer);
+    this.syncTimer = setTimeout(() => {
+      this.syncTimer = null;
+      this.gist.save(payload);
+    }, 0);
+  }
+
+  private flushPendingSync(): void {
+    if (this.syncTimer === null) return;
+    clearTimeout(this.syncTimer);
+    this.syncTimer = null;
+    if (!this.gist.connected()) return;
+    this.gist.save({ questions: this.allQuestions() });
+  }
+
+  /** Force an immediate sync, bypassing the debounce (e.g. for a manual "sync now"). */
+  syncNow(): void {
+    if (this.syncTimer !== null) clearTimeout(this.syncTimer);
+    this.gist.save({ questions: this.allQuestions() });
+  }
+
+  private async initialize(): Promise<void> {
+    if (this.gist.connected()) {
+      const data = await this.gist.load();
+      if (data) {
+        this.applyGistPayload(data);
+        this.loading.set(false);
+        return;
+      }
+      // Gist fetch failed (offline, revoked token, etc.) — fall back to the local cache below.
+    }
 
     const custom = readLocalStorage<RawQuestion[]>(CUSTOM_QUESTIONS_KEY);
     if (custom !== null) {
@@ -116,6 +174,21 @@ export class QuestionStore {
     } else {
       this.loadDefaultQuestions();
     }
+  }
+
+  private applyGistPayload(data: GistPayload): void {
+    this.allQuestions.set(normalize(data.questions as RawQuestion[]));
+  }
+
+  /** Current state as a plain payload, for seeding a new gist. */
+  snapshotForGist(): GistPayload {
+    return { questions: this.allQuestions() };
+  }
+
+  /** Replaces local state with data pulled from an existing gist on connect. */
+  adoptGistPayload(data: GistPayload): void {
+    this.applyGistPayload(data);
+    this.persistAsCustom(this.allQuestions());
   }
 
   private async loadDefaultQuestions(): Promise<void> {
@@ -172,7 +245,10 @@ export class QuestionStore {
     if (!raw.text || !raw.text.trim()) {
       return { ok: false, error: 'Question text is required.' };
     }
-    const [normalized] = normalize([{ ...raw, id }]);
+    const existing = this.allQuestions().find((q) => q.id === id);
+    const [normalized] = normalize([
+      { ...raw, id, status: existing?.status, intervalIndex: existing?.intervalIndex, nextReviewAt: existing?.nextReviewAt },
+    ]);
     const merged = this.allQuestions().map((q) => (q.id === id ? normalized : q));
     this.allQuestions.set(merged);
     this.persistAsCustom(merged);
@@ -212,8 +288,26 @@ export class QuestionStore {
     this.revealedFollowUpCount.update((n) => Math.min(n + 1, max));
   }
 
-  markAnswered(id: string): void {
-    this.answeredIds.update((set) => new Set(set).add(id));
+  /** Schedules the next review per `choice` (an index into REVIEW_INTERVALS, or MASTERED_CHOICE). */
+  reviewQuestion(id: string, choice: number): void {
+    const fields = choiceToReviewFields(choice);
+    const merged = this.allQuestions().map((q) => (q.id === id ? { ...q, ...fields } : q));
+    this.allQuestions.set(merged);
+    this.persistAsCustom(merged);
+  }
+
+  /** Jumps straight to mastered, regardless of ladder position. */
+  markMastered(id: string): void {
+    this.reviewQuestion(id, MASTERED_CHOICE);
+  }
+
+  /** Clears all review progress — back to a never-seen question. */
+  resetToNew(id: string): void {
+    const merged = this.allQuestions().map((q) =>
+      q.id === id ? { ...q, status: 'new' as const, intervalIndex: -1, nextReviewAt: null } : q,
+    );
+    this.allQuestions.set(merged);
+    this.persistAsCustom(merged);
   }
 
   advanceToNextQuestion(): void {
@@ -222,63 +316,9 @@ export class QuestionStore {
     this.pickRandom();
   }
 
-  markCurrentAnswered(): void {
-    const id = this.currentQuestionId();
-    if (!id) return;
-    this.markAnswered(id);
-    this.advanceToNextQuestion();
-  }
-
-  returnToPool(id: string): void {
-    this.answeredIds.update((set) => {
-      const next = new Set(set);
-      next.delete(id);
-      return next;
-    });
-  }
-
-  resetAllAnswered(): void {
-    this.answeredIds.set(new Set());
-  }
-
-  isArchived(id: string): boolean {
-    return this.archivedIds().has(id);
-  }
-
-  archiveQuestion(id: string): void {
-    if (!this.answeredIds().has(id)) return;
-    this.archivedIds.update((set) => new Set(set).add(id));
-    if (this.currentQuestionId() === id) {
-      this.currentQuestionId.set(null);
-      this.revealedFollowUpCount.set(0);
-    }
-  }
-
-  restoreFromArchive(id: string): void {
-    this.archivedIds.update((set) => {
-      const next = new Set(set);
-      next.delete(id);
-      return next;
-    });
-  }
-
   deleteQuestion(id: string): void {
     const remaining = this.allQuestions().filter((q) => q.id !== id);
     this.allQuestions.set(remaining);
-    if (this.answeredIds().has(id)) {
-      this.answeredIds.update((set) => {
-        const next = new Set(set);
-        next.delete(id);
-        return next;
-      });
-    }
-    if (this.archivedIds().has(id)) {
-      this.archivedIds.update((set) => {
-        const next = new Set(set);
-        next.delete(id);
-        return next;
-      });
-    }
     if (this.currentQuestionId() === id) {
       this.currentQuestionId.set(null);
       this.revealedFollowUpCount.set(0);

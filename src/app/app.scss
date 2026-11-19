@@ -8,8 +8,29 @@
 }
 
 .page__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
   border-bottom: 1px solid var(--line-strong);
   padding-bottom: 1.25rem;
+}
+
+.page__sync-btn {
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  background: none;
+  color: var(--muted);
+  padding: 0.4rem 0.85rem;
+  font-size: 0.8rem;
+  border-radius: 2px;
+  white-space: nowrap;
+  transition: border-color 0.1s, color 0.1s;
+
+  &:hover {
+    border-color: var(--line-strong);
+    color: var(--fg);
+  }
 }
 
 .page__title {

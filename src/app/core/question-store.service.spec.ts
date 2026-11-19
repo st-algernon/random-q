@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { QuestionStore } from './question-store.service';
 import { mockQuestions } from './testing/question.mock';
+import { MASTERED_CHOICE } from './review';
 
 describe('QuestionStore', () => {
   let store: QuestionStore;
@@ -12,79 +13,70 @@ describe('QuestionStore', () => {
     store.importFromRaw(mockQuestions);
   });
 
-  it('loads the imported mock questions', () => {
+  it('loads the imported mock questions, all starting as new', () => {
     expect(store.totalCount()).toBe(mockQuestions.length);
+    expect(store.newQuestions().length).toBe(mockQuestions.length);
     expect(store.availableTags()).toContain('angular');
     expect(store.availableTags()).toContain('typescript');
   });
 
-  it('excludes answered questions from the random pool', () => {
-    store.pickRandom();
-    const picked = store.currentQuestion();
-    expect(picked).not.toBeNull();
-
-    store.markCurrentAnswered();
-
-    expect(store.filteredPool().some((q) => q.id === picked!.id)).toBe(false);
-    expect(store.answeredQuestions().some((q) => q.id === picked!.id)).toBe(true);
-  });
-
-  it('refuses to archive a question that has not been answered yet', () => {
+  it('reviewQuestion schedules the next review and excludes it from the pool until due', () => {
     const [first] = mockQuestions;
-    store.archiveQuestion(first.id);
 
-    expect(store.isArchived(first.id)).toBe(false);
-    expect(store.archivedCount()).toBe(0);
+    store.reviewQuestion(first.id, 0); // "1 day"
+
+    const updated = store.allQuestionsList().find((q) => q.id === first.id);
+    expect(updated?.status).toBe('reviewing');
+    expect(updated?.intervalIndex).toBe(0);
+    expect(updated?.nextReviewAt).toBeGreaterThan(Date.now());
+    expect(store.filteredPool().some((q) => q.id === first.id)).toBe(false);
+    expect(store.reviewingQuestions().some((q) => q.id === first.id)).toBe(true);
   });
 
-  it('pendingQuestions excludes both answered and archived questions', () => {
-    const [first, second] = mockQuestions;
-    store.currentQuestionId.set(first.id);
-    store.markCurrentAnswered();
-    store.archiveQuestion(first.id);
-
-    store.currentQuestionId.set(second.id);
-    store.markCurrentAnswered();
-
-    const pendingIds = store.pendingQuestions().map((q) => q.id);
-    expect(pendingIds).not.toContain(first.id);
-    expect(pendingIds).not.toContain(second.id);
-    expect(pendingIds.length).toBe(mockQuestions.length - 2);
-  });
-
-  it('archives an answered question and excludes it from the random pool', () => {
+  it('reviewing past the last rung marks the question mastered', () => {
     const [first] = mockQuestions;
-    store.currentQuestionId.set(first.id);
-    store.markCurrentAnswered();
 
-    store.archiveQuestion(first.id);
+    for (let i = 0; i < 5; i++) {
+      store.reviewQuestion(first.id, i);
+    }
+    store.reviewQuestion(first.id, MASTERED_CHOICE);
 
-    expect(store.isArchived(first.id)).toBe(true);
+    const updated = store.allQuestionsList().find((q) => q.id === first.id);
+    expect(updated?.status).toBe('mastered');
+    expect(updated?.nextReviewAt).toBeNull();
+    expect(store.masteredQuestions().some((q) => q.id === first.id)).toBe(true);
     expect(store.filteredPool().some((q) => q.id === first.id)).toBe(false);
   });
 
-  it('restoreFromArchive removes the question from the archive', () => {
+  it('markMastered jumps straight to mastered regardless of ladder position', () => {
     const [first] = mockQuestions;
-    store.currentQuestionId.set(first.id);
-    store.markCurrentAnswered();
-    store.archiveQuestion(first.id);
+    store.markMastered(first.id);
 
-    store.restoreFromArchive(first.id);
-
-    expect(store.isArchived(first.id)).toBe(false);
+    const updated = store.allQuestionsList().find((q) => q.id === first.id);
+    expect(updated?.status).toBe('mastered');
   });
 
-  it('deleteQuestion removes the question and cleans up answered/archived state', () => {
+  it('resetToNew clears review progress back to a never-seen question', () => {
     const [first] = mockQuestions;
-    store.currentQuestionId.set(first.id);
-    store.markCurrentAnswered();
-    store.archiveQuestion(first.id);
+    store.reviewQuestion(first.id, 2);
+
+    store.resetToNew(first.id);
+
+    const updated = store.allQuestionsList().find((q) => q.id === first.id);
+    expect(updated?.status).toBe('new');
+    expect(updated?.intervalIndex).toBe(-1);
+    expect(updated?.nextReviewAt).toBeNull();
+    expect(store.newQuestions().some((q) => q.id === first.id)).toBe(true);
+  });
+
+  it('deleteQuestion removes the question entirely', () => {
+    const [first] = mockQuestions;
+    store.reviewQuestion(first.id, 0);
 
     store.deleteQuestion(first.id);
 
     expect(store.totalCount()).toBe(mockQuestions.length - 1);
-    expect(store.answeredQuestions().some((q) => q.id === first.id)).toBe(false);
-    expect(store.archivedQuestions().some((q) => q.id === first.id)).toBe(false);
+    expect(store.allQuestionsList().some((q) => q.id === first.id)).toBe(false);
   });
 
   it('importFromRaw merges new questions instead of replacing the pool', () => {
@@ -110,10 +102,12 @@ describe('QuestionStore', () => {
 
     const added = store.allQuestionsList().find((q) => q.text === 'Питання з тегами');
     expect(added?.tags).toEqual(['angular', 'rxjs']);
+    expect(added?.status).toBe('new');
   });
 
-  it('updateQuestion edits the text and tags while keeping the same id', () => {
+  it('updateQuestion edits the text and tags while keeping the same id and review state', () => {
     const [first] = mockQuestions;
+    store.reviewQuestion(first.id, 1);
 
     const result = store.updateQuestion(first.id, {
       text: 'Updated text',
@@ -124,6 +118,8 @@ describe('QuestionStore', () => {
     const updated = store.allQuestionsList().find((q) => q.id === first.id);
     expect(updated?.text).toBe('Updated text');
     expect(updated?.tags).toEqual(['updated']);
+    expect(updated?.status).toBe('reviewing');
+    expect(updated?.intervalIndex).toBe(1);
     expect(store.totalCount()).toBe(mockQuestions.length);
   });
 
