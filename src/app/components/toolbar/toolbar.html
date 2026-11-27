@@ -1,5 +1,15 @@
 <div class="toolbar">
-  <button type="button" class="btn" (click)="dialogState.openForCreate()">+ add</button>
+  <div class="toolbar__actions">
+    <button type="button" class="btn" (click)="dialogState.openForCreate()">+ add</button>
+    <button
+      type="button"
+      class="btn"
+      [disabled]="store.totalCount() === 0"
+      (click)="exportData()"
+    >
+      ⤓ export
+    </button>
+  </div>
   <span class="toolbar__stats">{{ store.practicedCount() }} / {{ store.totalCount() }}</span>
 </div>
 
