@@ -4,9 +4,19 @@
       <h1 class="page__title">random_q</h1>
       <p class="page__subtitle">practice giving spontaneous answers to technical questions</p>
     </div>
-    <button type="button" class="page__sync-btn" (click)="gistSettings.openDialog()">
-      {{ gist.connected() ? '☁ synced' : '☁ sync' }}
-    </button>
+    <div class="page__header-actions">
+      <button
+        type="button"
+        class="page__header-btn"
+        [disabled]="store.totalCount() === 0"
+        (click)="exportData()"
+      >
+        ⤓ export
+      </button>
+      <button type="button" class="page__header-btn" (click)="gistSettings.openDialog()">
+        {{ gist.connected() ? '☁ synced' : '☁ sync' }}
+      </button>
+    </div>
   </header>
 
   <app-gist-settings #gistSettings />
