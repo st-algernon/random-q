@@ -1,7 +1,7 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Question, RawQuestion } from './question.model';
 import { GistPayload, GistStorage } from './gist-storage.service';
-import { MASTERED_CHOICE, choiceToReviewFields } from './review';
+import { MASTERED_CHOICE, choiceToReviewFields, pickWeight, weightedPick } from './review';
 
 const CUSTOM_QUESTIONS_KEY = 'randomq.customQuestions';
 
@@ -276,8 +276,9 @@ export class QuestionStore {
       this.currentQuestionId.set(null);
       return;
     }
-    const idx = Math.floor(Math.random() * pool.length);
-    this.currentQuestionId.set(pool[idx].id);
+    // Due reviews are drawn more often than new questions (see pickWeight).
+    const now = Date.now();
+    this.currentQuestionId.set(weightedPick(pool, (q) => pickWeight(q, now)).id);
     this.revealedFollowUpCount.set(0);
   }
 

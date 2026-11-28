@@ -43,3 +43,34 @@ export function dueLabel(nextReviewAt: number | null): string {
   if (diffDays <= 0) return diffDays === 0 ? 'due today' : `overdue ${Math.abs(diffDays)}d`;
   return `due in ${diffDays}d`;
 }
+
+/** Base pick weight of a new (never reviewed) question. */
+export const NEW_WEIGHT = 1;
+/** Base pick weight of a review that is due today; overdue reviews grow from here. */
+export const DUE_WEIGHT = 5;
+/** Upper bound so a long-forgotten review can't crowd out everything else. */
+export const MAX_WEIGHT = 15;
+
+/**
+ * Pick weight for a question in the draw pool: due reviews outweigh new questions,
+ * and each day overdue adds one more, up to MAX_WEIGHT.
+ */
+export function pickWeight(
+  q: { status: string; nextReviewAt: number | null },
+  now = Date.now(),
+): number {
+  if (q.status !== 'reviewing' || q.nextReviewAt === null) return NEW_WEIGHT;
+  const daysOverdue = Math.max(0, Math.floor((now - q.nextReviewAt) / DAY_MS));
+  return Math.min(DUE_WEIGHT + daysOverdue, MAX_WEIGHT);
+}
+
+/** Weighted random choice; `rand` returns a value in [0, 1). */
+export function weightedPick<T>(items: readonly T[], weightOf: (item: T) => number, rand = Math.random): T {
+  const weights = items.map(weightOf);
+  let r = rand() * weights.reduce((sum, w) => sum + w, 0);
+  for (let i = 0; i < items.length; i++) {
+    r -= weights[i];
+    if (r < 0) return items[i];
+  }
+  return items[items.length - 1];
+}

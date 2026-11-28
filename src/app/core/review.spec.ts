@@ -1,4 +1,9 @@
 import {
+  DUE_WEIGHT,
+  MAX_WEIGHT,
+  NEW_WEIGHT,
+  pickWeight,
+  weightedPick,
   MASTERED_CHOICE,
   REVIEW_INTERVALS,
   choiceLabel,
@@ -69,5 +74,29 @@ describe('review', () => {
     it('returns an empty string for null', () => {
       expect(dueLabel(null)).toBe('');
     });
+  });
+});
+
+describe('pick weighting', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const now = 1_000 * DAY;
+
+  it('weights a due review above a new question', () => {
+    expect(pickWeight({ status: 'new', nextReviewAt: null }, now)).toBe(NEW_WEIGHT);
+    expect(pickWeight({ status: 'reviewing', nextReviewAt: now }, now)).toBe(DUE_WEIGHT);
+  });
+
+  it('adds weight per day overdue, capped', () => {
+    expect(pickWeight({ status: 'reviewing', nextReviewAt: now - 3 * DAY }, now)).toBe(DUE_WEIGHT + 3);
+    expect(pickWeight({ status: 'reviewing', nextReviewAt: now - 100 * DAY }, now)).toBe(MAX_WEIGHT);
+  });
+
+  it('weightedPick lands proportionally to weights', () => {
+    const items = ['new', 'due'];
+    const weight = (s: string) => (s === 'new' ? 1 : 5);
+    // total 6: [0,1) -> new, [1,6) -> due
+    expect(weightedPick(items, weight, () => 0.1)).toBe('new');
+    expect(weightedPick(items, weight, () => 0.2)).toBe('due');
+    expect(weightedPick(items, weight, () => 0.99)).toBe('due');
   });
 });
