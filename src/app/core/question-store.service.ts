@@ -85,9 +85,12 @@ export class QuestionStore {
 
   readonly filteredPool = computed(() => {
     const selected = this.selectedTags();
-    return this.dueQuestions().filter(
+    const matching = this.dueQuestions().filter(
       (q) => selected.size === 0 || q.tags.some((t) => selected.has(t)),
     );
+    // Due reviews come first: new questions are only drawn once every due review is done.
+    const dueReviews = matching.filter((q) => q.status === 'reviewing');
+    return dueReviews.length > 0 ? dueReviews : matching;
   });
 
   /** Soonest nextReviewAt among reviewing questions that aren't due yet, or null if none. */

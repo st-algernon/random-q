@@ -33,6 +33,22 @@ describe('QuestionStore', () => {
     expect(store.reviewingQuestions().some((q) => q.id === first.id)).toBe(true);
   });
 
+  it('draws only due reviews while any are left, then falls back to new questions', () => {
+    store.importFromRaw([
+      { id: 'due-1', text: 'Due review', tags: [], status: 'reviewing', intervalIndex: 0, nextReviewAt: Date.now() - 1000 },
+    ]);
+
+    expect(store.filteredPool().map((q) => q.id)).toEqual(['due-1']);
+    for (let i = 0; i < 20; i++) {
+      store.pickRandom();
+      expect(store.currentQuestionId()).toBe('due-1');
+    }
+
+    store.reviewQuestion('due-1', 1);
+    expect(store.filteredPool().length).toBe(mockQuestions.length);
+    expect(store.filteredPool().every((q) => q.status === 'new')).toBe(true);
+  });
+
   it('reviewing past the last rung marks the question mastered', () => {
     const [first] = mockQuestions;
 
