@@ -187,6 +187,30 @@ describe('App — user flows', () => {
     expect(el.textContent).toContain('1 / 2');
   });
 
+  it('resetting the timer starts the question over: follow-ups hidden, segment times gone', async () => {
+    seed([{ id: 'a', text: 'Main question', tags: [], followUps: ['First follow-up', 'Second follow-up'] }]);
+    const { fixture, el } = await open();
+    await click(fixture, 'draw a question');
+    await click(fixture, 'next follow-up');
+    await click(fixture, 'next follow-up');
+    expect(el.textContent).toContain('Second follow-up');
+    expect(el.querySelector('.segment-time')).not.toBeNull();
+    expect(el.querySelector('.split')).not.toBeNull();
+
+    await click(fixture, el.querySelector<HTMLButtonElement>('.stopwatch__btn[title="reset timer"]')!);
+
+    expect(cardQuestion(el)).toBe('Main question');
+    expect(el.textContent).not.toContain('First follow-up');
+    expect(el.querySelector('.followups')).toBeNull();
+    expect(el.querySelector('.segment-time')).toBeNull();
+    expect(el.querySelector('.split')).toBeNull(); // must go through the follow-ups again
+    expect(el.querySelector('.stopwatch__value')!.textContent!.trim()).toBe('00:00');
+
+    await click(fixture, 'next follow-up');
+    expect(el.textContent).toContain('First follow-up');
+    expect(el.textContent).not.toContain('Second follow-up');
+  });
+
   it('every dropdown option schedules exactly what it says', async () => {
     const cases: Array<[string, string]> = [
       ['1 day', 'due in 1d'],

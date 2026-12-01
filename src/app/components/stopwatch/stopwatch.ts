@@ -6,6 +6,7 @@ import {
   effect,
   inject,
   input,
+  output,
   signal,
   untracked,
 } from '@angular/core';
@@ -26,6 +27,8 @@ export function formatElapsed(ms: number): string {
 })
 export class Stopwatch {
   readonly questionId = input<string | null>(null);
+  /** Fires when the user presses the reset button (not on automatic resets between questions). */
+  readonly resetClicked = output<void>();
 
   protected readonly running = signal(false);
   private readonly tick = signal(0);
@@ -74,6 +77,7 @@ export class Stopwatch {
 
   protected reset(): void {
     this.resetInternal();
+    this.resetClicked.emit();
   }
 
   private startInternal(): void {

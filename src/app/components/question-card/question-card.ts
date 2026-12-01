@@ -55,6 +55,13 @@ export class QuestionCard {
     this.store.revealNextFollowUp();
   }
 
+  /** Timer reset = start the question over: hide all follow-ups and forget segment times. */
+  protected restartQuestion(): void {
+    this.store.revealedFollowUpCount.set(0);
+    this.segmentDurationsMs.set([]);
+    this.lastBoundaryMs = 0;
+  }
+
   protected onIntervalChosen(choice: number): void {
     const id = this.store.currentQuestionId();
     if (id) this.store.reviewQuestion(id, choice);

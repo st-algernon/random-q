@@ -39,7 +39,11 @@
           <span class="badge">{{ tag }}</span>
         }
       </div>
-      <app-stopwatch #stopwatch [questionId]="store.currentQuestion()!.id" />
+      <app-stopwatch
+        #stopwatch
+        [questionId]="store.currentQuestion()!.id"
+        (resetClicked)="restartQuestion()"
+      />
     </div>
 
     <p class="card__question">
