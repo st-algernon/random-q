@@ -54,7 +54,9 @@ export class GistSettings {
         this.error.set(result.error ?? 'Could not connect.');
         return;
       }
+      // An existing gist without our file yet gets seeded with the local data.
       if (result.data) this.store.adoptGistPayload(result.data);
+      else this.store.syncNow();
     } else {
       const result = await this.gist.connectNew(token, this.store.snapshotForGist());
       this.busy.set(false);

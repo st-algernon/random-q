@@ -1,7 +1,8 @@
-import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
+import { DestroyRef, Injectable, PLATFORM_ID, computed, inject, signal } from '@angular/core';
+import { isPlatformBrowser } from '@angular/common';
 import { Question, RawQuestion } from './question.model';
 import { GistPayload, GistStorage } from './gist-storage.service';
-import { MASTERED_CHOICE, choiceToReviewFields, pickWeight, weightedPick } from './review';
+import { MASTERED_CHOICE, choiceToReviewFields, isDue, pickWeight, weightedPick } from './review';
 
 const CUSTOM_QUESTIONS_KEY = 'randomq.customQuestions';
 
@@ -52,6 +53,10 @@ export class QuestionStore {
   readonly revealedFollowUpCount = signal(0);
   readonly loadError = signal<string | null>(null);
   readonly loading = signal(true);
+  /** Current time; refreshed on a timer, when the tab becomes visible, and before every draw, so "due" never goes stale. */
+  private readonly nowMs = signal(Date.now());
+  /** Read this (not Date.now()) in views so due labels re-render when the day rolls over. */
+  readonly now = this.nowMs.asReadonly();
 
   readonly availableTags = computed(() => {
     const tags = new Set<string>();
@@ -77,9 +82,9 @@ export class QuestionStore {
 
   /** New questions plus reviewing ones whose scheduled date has arrived — the practice pool. */
   readonly dueQuestions = computed(() => {
-    const now = Date.now();
+    const now = this.now();
     return this.allQuestions().filter(
-      (q) => q.status === 'new' || (q.status === 'reviewing' && (q.nextReviewAt ?? 0) <= now),
+      (q) => q.status === 'new' || (q.status === 'reviewing' && isDue(q.nextReviewAt, now)),
     );
   });
 
@@ -95,10 +100,10 @@ export class QuestionStore {
 
   /** Soonest nextReviewAt among reviewing questions that aren't due yet, or null if none. */
   readonly nextUpcomingReviewAt = computed(() => {
-    const now = Date.now();
+    const now = this.now();
     const upcoming = this.reviewingQuestions()
       .map((q) => q.nextReviewAt)
-      .filter((t): t is number => t !== null && t > now);
+      .filter((t): t is number => t !== null && !isDue(t, now));
     return upcoming.length > 0 ? Math.min(...upcoming) : null;
   });
 
@@ -116,25 +121,29 @@ export class QuestionStore {
   readonly practicedCount = computed(() => this.totalCount() - this.newQuestions().length);
 
   constructor() {
-    // Push to the gist whenever data changes (never fires until the initial load settles).
-    // Coalesced onto the next tick (not a real debounce) so a burst of synchronous writes —
-    // e.g. a bulk action looping over several ids — collapses into a single save, while a
-    // single action (review, delete, ...) still syncs essentially immediately.
-    effect(() => {
-      const snapshot: GistPayload = { questions: this.allQuestions() };
-      if (this.loading() || !this.gist.connected()) return;
-      untracked(() => this.scheduleSync(snapshot));
-    });
+    // Gist pushes happen only on user changes (see persistAsCustom), never on load: otherwise a
+    // startup that fell back to a stale local copy (gist briefly unreachable) would overwrite the gist.
 
     // Best-effort flush if the tab is closed/hidden before the scheduled sync above fires.
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') this.flushPendingSync();
+        else this.refreshNow();
       });
       window.addEventListener('pagehide', () => this.flushPendingSync());
     }
 
+    // Keep "now" fresh so reviews become due (and labels roll over) without a reload. Browser only.
+    if (isPlatformBrowser(inject(PLATFORM_ID))) {
+      const timer = setInterval(() => this.refreshNow(), 60_000);
+      inject(DestroyRef).onDestroy(() => clearInterval(timer));
+    }
+
     this.initialize();
+  }
+
+  private refreshNow(): void {
+    this.nowMs.set(Date.now());
   }
 
   private scheduleSync(payload: GistPayload): void {
@@ -164,6 +173,7 @@ export class QuestionStore {
       const data = await this.gist.load();
       if (data) {
         this.applyGistPayload(data);
+        writeLocalStorage(CUSTOM_QUESTIONS_KEY, this.allQuestions()); // fresh offline fallback
         this.loading.set(false);
         return;
       }
@@ -191,7 +201,7 @@ export class QuestionStore {
   /** Replaces local state with data pulled from an existing gist on connect. */
   adoptGistPayload(data: GistPayload): void {
     this.applyGistPayload(data);
-    this.persistAsCustom(this.allQuestions());
+    writeLocalStorage(CUSTOM_QUESTIONS_KEY, this.allQuestions()); // already in the gist — no push
   }
 
   private async loadDefaultQuestions(): Promise<void> {
@@ -258,8 +268,10 @@ export class QuestionStore {
     return { ok: true };
   }
 
+  /** Saves a user change locally and queues it for the gist. */
   private persistAsCustom(list: Question[]): void {
     writeLocalStorage(CUSTOM_QUESTIONS_KEY, list);
+    if (this.gist.connected()) this.scheduleSync({ questions: list });
   }
 
   toggleTag(tag: string): void {
@@ -274,13 +286,17 @@ export class QuestionStore {
   }
 
   pickRandom(): void {
-    const pool = this.filteredPool();
+    this.refreshNow();
+    const current = this.currentQuestionId();
+    const due = this.filteredPool();
+    // Never hand back the question already on screen when there's anything else to draw.
+    const pool = due.length > 1 ? due.filter((q) => q.id !== current) : due;
     if (pool.length === 0) {
       this.currentQuestionId.set(null);
       return;
     }
     // Due reviews are drawn more often than new questions (see pickWeight).
-    const now = Date.now();
+    const now = this.now();
     this.currentQuestionId.set(weightedPick(pool, (q) => pickWeight(q, now)).id);
     this.revealedFollowUpCount.set(0);
   }

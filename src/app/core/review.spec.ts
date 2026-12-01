@@ -67,6 +67,33 @@ describe('review', () => {
       expect(dueLabel(past)).toBe('overdue 2d');
     });
 
+    it('counts review days (rolling over at 04:00), not 24h blocks', () => {
+      const now = new Date(2026, 0, 10, 22, 0).getTime();
+      expect(dueLabel(new Date(2026, 0, 11, 6, 0).getTime(), now)).toBe('due in 1d');
+      expect(dueLabel(new Date(2026, 0, 10, 23, 30).getTime(), now)).toBe('due today');
+      expect(dueLabel(new Date(2026, 0, 11, 3, 0).getTime(), now)).toBe('due today');
+      expect(dueLabel(new Date(2026, 0, 9, 23, 0).getTime(), now)).toBe('overdue 1d');
+    });
+
+    it('schedules ladder choices at the start (04:00) of a later review day', () => {
+      const lateEvening = new Date(2026, 0, 10, 23, 55).getTime();
+      expect(choiceToReviewFields(0, lateEvening).nextReviewAt).toBe(new Date(2026, 0, 11, 4, 0).getTime());
+      expect(choiceToReviewFields(2, lateEvening).nextReviewAt).toBe(new Date(2026, 0, 17, 4, 0).getTime());
+
+      // 02:00 still belongs to the previous review day.
+      const afterMidnight = new Date(2026, 0, 11, 2, 0).getTime();
+      expect(choiceToReviewFields(0, afterMidnight).nextReviewAt).toBe(new Date(2026, 0, 11, 4, 0).getTime());
+    });
+
+    it('keeps 04:00 across a DST change', () => {
+      // Spans the EU spring-forward (29 Mar 2026) and fall-back (25 Oct 2026) nights in any timezone.
+      const spring = choiceToReviewFields(0, new Date(2026, 2, 28, 12, 0).getTime()).nextReviewAt!;
+      const autumn = choiceToReviewFields(0, new Date(2026, 9, 24, 12, 0).getTime()).nextReviewAt!;
+      expect(new Date(spring).getHours()).toBe(4);
+      expect(new Date(autumn).getHours()).toBe(4);
+      expect(new Date(autumn).getDate()).toBe(25);
+    });
+
     it('reports today as due today', () => {
       expect(dueLabel(Date.now())).toBe('due today');
     });

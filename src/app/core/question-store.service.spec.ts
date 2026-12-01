@@ -49,6 +49,60 @@ describe('QuestionStore', () => {
     expect(store.filteredPool().every((q) => q.status === 'new')).toBe(true);
   });
 
+  it('treats a review scheduled for later today as due (matching its "due today" label)', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 0, 10, 9, 0));
+      const laterToday = new Date(2026, 0, 10, 23, 59).getTime();
+      store.importFromRaw([
+        { id: 'today', text: 'Later today', tags: [], status: 'reviewing', intervalIndex: 0, nextReviewAt: laterToday },
+      ]);
+
+      store.pickRandom();
+      expect(store.currentQuestionId()).toBe('today');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a "1 day" review answered just before midnight is not due again after midnight', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 0, 10, 23, 55));
+      const [first] = mockQuestions;
+      store.reviewQuestion(first.id, 0);
+
+      vi.setSystemTime(new Date(2026, 0, 11, 0, 5)); // 10 minutes later, past midnight
+      store.pickRandom();
+      expect(store.filteredPool().some((q) => q.id === first.id)).toBe(false);
+
+      vi.setSystemTime(new Date(2026, 0, 11, 4, 0)); // the next review day starts
+      store.pickRandom();
+      expect(store.currentQuestionId()).toBe(first.id);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('picks up reviews that became due while the app stayed open', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 0, 10, 12, 0));
+      const tomorrow = new Date(2026, 0, 11, 9, 0).getTime();
+      store.importFromRaw([
+        { id: 'tomorrow', text: 'Tomorrow', tags: [], status: 'reviewing', intervalIndex: 0, nextReviewAt: tomorrow },
+      ]);
+      store.pickRandom();
+      expect(store.currentQuestionId()).not.toBe('tomorrow');
+
+      vi.setSystemTime(new Date(2026, 0, 11, 8, 0)); // next morning, no data change
+      store.pickRandom();
+      expect(store.currentQuestionId()).toBe('tomorrow');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reviewing past the last rung marks the question mastered', () => {
     const [first] = mockQuestions;
 

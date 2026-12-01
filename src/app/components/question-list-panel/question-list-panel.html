@@ -143,7 +143,7 @@
             <div class="panel__text">
               <span class="panel__question">{{ q.text }}</span>
               <span class="panel__tags">
-                <span class="badge-mini badge-mini--due">{{ dueLabel(q.nextReviewAt) }}</span>
+                <span class="badge-mini badge-mini--due">{{ dueLabel(q.nextReviewAt, store.now()) }}</span>
                 @for (tag of q.tags; track tag) {
                   <span class="badge-mini">{{ tag }}</span>
                 }

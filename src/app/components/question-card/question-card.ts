@@ -35,7 +35,7 @@ export class QuestionCard {
 
   protected nextReviewLabel(): string | null {
     const next = this.store.nextUpcomingReviewAt();
-    return next === null ? null : `next review ${dueLabel(next)}`;
+    return next === null ? null : `next review ${dueLabel(next, this.store.now())}`;
   }
 
   protected hasMoreFollowUps(): boolean {
